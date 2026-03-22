@@ -106,19 +106,32 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 						'</span></li>');
 					break;
 				case 3:
-					if ( received_msg.data.uid != userInfo.uid && !isPrivateChat())
-					{
-						chat_info.html(chat_info.html() +
-							'<li class="left"><img src="/static/images/user/' +
-							received_msg.data.avatar_id +
-							'.png" alt=""><b>' +
-							received_msg.data.username +
-							'</b><i>' +
-							time +
-							'</i><div class="aaa">' +
-							received_msg.data.content +
-							'</div></li>');
+				if ( received_msg.data.uid == userInfo.uid && !isPrivateChat())
+				{
+					let lastLi = $('.main .chat_info li.right:last');
+					if (lastLi.length > 0) {
+						lastLi.attr('data-msg-id', received_msg.data.msg_id);
+						// 检查是否在2分钟内
+						let msgTimestamp = parseInt(lastLi.attr('data-timestamp'));
+						let now = new Date().getTime();
+						let timeDiff = now - msgTimestamp;
+						if (timeDiff < 2 * 60 * 1000) { // 2分钟内
+							lastLi.find('div').after('<a class="recall-btn" href="javascript:;" data-msg-id="' + received_msg.data.msg_id + '">撤回</a>');
+						}
 					}
+				} else if ( received_msg.data.uid != userInfo.uid && !isPrivateChat())
+				{
+					chat_info.html(chat_info.html() +
+						'<li class="left" data-msg-id="' + received_msg.data.msg_id + '"><img src="/static/images/user/' +
+						received_msg.data.avatar_id +
+						'.png" alt=""><b>' +
+						received_msg.data.username +
+						'</b><i>' +
+						time +
+						'</i><div class="aaa">' +
+						received_msg.data.content +
+						'</div></li>');
+				}
 					break;
 				case -1:
 					ws.close() // 主动close掉
@@ -160,6 +173,17 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 					if (!isPrivateChat())
 					{
 						layer.msg(received_msg.data.username+'：'+ received_msg.data.content);
+					}
+					break;
+				case 6:
+					// 处理消息撤回
+					if (received_msg.data.is_recalled) {
+						let msgLi = $('.main .chat_info li[data-msg-id="' + received_msg.data.msg_id + '"]');
+						msgLi.find('div, img.load-img').remove();
+						msgLi.find('.recall-btn').remove();
+						msgLi.append('<div class="recalled-msg">消息已撤回</div>');
+					} else {
+						layer.msg(received_msg.data.content);
 					}
 					break;
 				default:
@@ -492,14 +516,41 @@ $(document).ready(function(){
 	$('.imgFileico').click(function(event) {
 		$('.imgFileBtn').click();
 	});
-	function sends_message (userName, userPortrait, message) {
+	let currentMsgId = null;
+
+function sends_message (userName, userPortrait, message) {
 		if(message!='') {
 
 			let myDate = new Date();
-			let time = myDate.toLocaleDateString() + myDate.toLocaleTimeString()
-			$('.main .chat_info').html($('.main .chat_info').html() + '<li class="right"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time +'</i><div class="">' + message  +'</div></li>');
+			let time = myDate.toLocaleDateString() + myDate.toLocaleTimeString();
+			let timestamp = myDate.getTime(); // 保存时间戳
+			$('.main .chat_info').html($('.main .chat_info').html() + 
+				'<li class="right" data-msg-id="" data-timestamp="' + timestamp + '"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time +'</i><div class="">' + message  +'</div></li>');
 		}
 	}
+
+	$(document).on('click', '.recall-btn', function(e) {
+		e.preventDefault();
+		let msgId = $(this).attr('data-msg-id');
+		let userInfo = {
+			uid : $('.room').attr('data-uid'),
+			username : $('.room').attr('data-username'),
+			room_id : $('.room').attr('data-room_id'),
+			avatar_id : $('.room').attr('data-avatar_id'),
+		}
+
+		let send_data = JSON.stringify({
+			"status": 6,
+			"data": {
+				"uid": userInfo.uid.toString(),
+				"room_id": userInfo.room_id,
+				"avatar_id": userInfo.avatar_id,
+				"username": userInfo.username,
+				"msg_id": parseInt(msgId)
+			}
+		})
+		ws.send(send_data);
+	});
 	$('.text input').keypress(function(e) {
 		if (e.which == 13){
 			$('#subxx').click();
@@ -540,5 +591,19 @@ function toLow() {
 		scrollTop: $('.scrollbar-macosx.scroll-content.scroll-scrolly_visible').prop('scrollHeight')
 	}, 500);
 }
+
+// 定时检查并移除超过2分钟的消息的撤回按钮
+setInterval(function() {
+	let now = new Date().getTime();
+	$('.main .chat_info li.right').each(function() {
+		let msgTimestamp = parseInt($(this).attr('data-timestamp'));
+		if (!isNaN(msgTimestamp)) {
+			let timeDiff = now - msgTimestamp;
+			if (timeDiff >= 2 * 60 * 1000) { // 超过2分钟
+				$(this).find('.recall-btn').remove();
+			}
+		}
+	});
+}, 10000); // 每10秒检查一次
 
 
