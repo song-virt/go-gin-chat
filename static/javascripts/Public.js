@@ -14,6 +14,11 @@ let websocketHeartbeatJs = new WebsocketHeartbeatJs(websocketHeartbeatJsOptions)
 let ws = websocketHeartbeatJs;
 // let ws = new WebSocket("ws://"+ window.location.host +"/ws");
 
+// 存储消息ID和DOM元素的映射关系
+let messageMap = new Map();
+// 存储当前用户信息
+let currentUserInfo = null;
+
 function _time(time = +new Date()) {
 	var date = new Date(time + 8 * 3600 * 1000); // 增加8小时
 	return date.toJSON().substr(0, 19).replace('T', ' ');
@@ -28,6 +33,9 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 		{
 			alert('参数错误，请刷新页面重试');return false;
 		}
+
+		// 保存当前用户信息
+		currentUserInfo = userInfo;
 
 		// 打开一个 web socket
 		// let ws = new WebSocket("ws://127.0.0.1:8322/ws");
@@ -108,8 +116,9 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 				case 3:
 					if ( received_msg.data.uid != userInfo.uid && !isPrivateChat())
 					{
-						chat_info.html(chat_info.html() +
-							'<li class="left"><img src="/static/images/user/' +
+						// 其他用户发送的消息
+						let msgId = received_msg.data.msg_id;
+						let msgHtml = '<li class="left" data-msg-id="' + msgId + '"><img src="/static/images/user/' +
 							received_msg.data.avatar_id +
 							'.png" alt=""><b>' +
 							received_msg.data.username +
@@ -117,7 +126,46 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 							time +
 							'</i><div class="aaa">' +
 							received_msg.data.content +
-							'</div></li>');
+							'</div></li>';
+						chat_info.html(chat_info.html() + msgHtml);
+					} else if (received_msg.data.uid == userInfo.uid && !isPrivateChat()) {
+						// 自己发送的消息，更新临时消息的ID
+						let msgId = received_msg.data.msg_id;
+						console.log('收到自己发送的消息确认，msgId:', msgId, '类型:', typeof msgId);
+						// 检查msgId是否有效
+						if (!msgId || msgId === '0' || msgId === '') {
+							console.log('msgId无效，跳过更新');
+							return;
+						}
+						// 查找最后一条自己发送的消息（临时消息），更新其ID和添加撤回按钮
+						let lastRightMsg = chat_info.find('li.right').last();
+						console.log('最后一条右侧消息:', lastRightMsg.length, '当前data-msg-id:', lastRightMsg.attr('data-msg-id'));
+						if (lastRightMsg.length) {
+							let existingId = lastRightMsg.attr('data-msg-id');
+							if (!existingId || existingId === '' || existingId === 'undefined') {
+								// 更新临时消息的ID
+								lastRightMsg.attr('data-msg-id', msgId);
+								console.log('已设置data-msg-id为:', msgId);
+								// 在时间上添加撤回按钮
+								let timeElem = lastRightMsg.find('i');
+								console.log('时间元素:', timeElem.length, '已有撤回按钮:', timeElem.find('.recall-btn').length);
+								if (timeElem.length && timeElem.find('.recall-btn').length === 0) {
+									timeElem.append('<span class="recall-btn" onclick="recallMessage(\'' + msgId + '\')" title="撤回消息">↩</span>');
+									console.log('已添加撤回按钮');
+								}
+								// 保存消息ID和DOM的映射
+								messageMap.set(msgId, lastRightMsg[0]);
+								// 2分钟后移除撤回按钮
+								setTimeout(function() {
+									let btn = lastRightMsg.find('.recall-btn');
+									if (btn.length) {
+										btn.remove();
+									}
+								}, 2 * 60 * 1000);
+							} else {
+								console.log('消息已有ID，跳过更新');
+							}
+						}
 					}
 					break;
 				case -1:
@@ -161,6 +209,14 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 					{
 						layer.msg(received_msg.data.username+'：'+ received_msg.data.content);
 					}
+					break;
+				case 6:
+					// 撤回消息通知
+					handleRecallMessage(received_msg.data);
+					break;
+				case -2:
+					// 撤回失败错误提示
+					layer.msg(received_msg.data.content);
 					break;
 				default:
 			}
@@ -497,7 +553,10 @@ $(document).ready(function(){
 
 			let myDate = new Date();
 			let time = myDate.toLocaleDateString() + myDate.toLocaleTimeString()
-			$('.main .chat_info').html($('.main .chat_info').html() + '<li class="right"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time +'</i><div class="">' + message  +'</div></li>');
+			// 发送消息时先不添加data-msg-id，等服务器返回后再添加
+			// 也不添加撤回按钮，等服务器确认后再添加
+			let msgHtml = '<li class="right"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time + '</i><div class="aaa">' + message  +'</div></li>';
+			$('.main .chat_info').html($('.main .chat_info').html() + msgHtml);
 		}
 	}
 	$('.text input').keypress(function(e) {
@@ -533,6 +592,43 @@ function getQueryVariable(variable)
 function isPrivateChat()
 {
 	return window.location.href.search('private-chat') > 0
+}
+
+// 撤回消息
+function recallMessage(msgId) {
+	if (!currentUserInfo) {
+		layer.msg('用户信息获取失败');
+		return;
+	}
+	
+	let send_data = JSON.stringify({
+		"status": 6,
+		"data": {
+			"uid": currentUserInfo.uid.toString(),
+			"username": currentUserInfo.username,
+			"avatar_id": currentUserInfo.avatar_id,
+			"room_id": currentUserInfo.room_id,
+			"msg_id": msgId,
+		}
+	});
+	
+	ws.send(send_data);
+}
+
+// 处理撤回消息通知
+function handleRecallMessage(data) {
+	let msgId = data.msg_id;
+	let msgElement = $('[data-msg-id="' + msgId + '"]');
+	
+	if (msgElement.length) {
+		// 找到消息内容区域并更新为"消息已撤回"
+		let contentDiv = msgElement.find('.aaa');
+		if (contentDiv.length) {
+			contentDiv.html('<span style="color: #999; font-style: italic;">消息已撤回</span>');
+		}
+		// 移除撤回按钮
+		msgElement.find('.recall-btn').remove();
+	}
 }
 
 function toLow() {
