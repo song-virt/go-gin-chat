@@ -391,4 +391,22 @@ ul{
 	color: #afa;
 }
 
+/* 撤回按钮样式 */
+.recall-btn {
+	cursor: pointer;
+	margin-left: 8px;
+	color: #666;
+	font-size: 12px;
+	padding: 2px 5px;
+	border-radius: 3px;
+	transition: all 0.2s;
+}
+.recall-btn:hover {
+	color: #333;
+	background-color: rgba(0,0,0,0.1);
+}
+.room .chat_info .right .recall-btn {
+	display: inline-block;
+}
+
 

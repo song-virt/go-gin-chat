@@ -65,30 +65,36 @@
 
                     {{if eq $uid .user_id}}
 
-                        <li class="right">
+                        <li class="right" data-msg-id="{{ .id }}">
                             <img src="/static/images/user/{{ .avatar_id }}.png" alt="">
                             <b>{{ .username }}</b>
                             <i>{{ .created_at }}</i>
 
-                            {{ if eq .image_url $nullSrl }}
-
-                            <div>{{ .content }}</div>
+                            {{ if eq .is_recalled 1 }}
+                                <div><span style="color: #999; font-style: italic;">消息已撤回</span></div>
+                            {{ else }}
+                                {{ if eq .image_url $nullSrl }}
+                                    <div>{{ .content }}</div>
                                 {{else}}
-                            <div><img class="load-img" data-src="{{ .image_url }}" src="https://cdn.jsdelivr.net/gh/hezhizheng/static-image-hosting@master/image-hosting/20210420094013_LVZYIITUUVRWREEE.jpg"/></div>
+                                    <div><img class="load-img" data-src="{{ .image_url }}" src="https://cdn.jsdelivr.net/gh/hezhizheng/static-image-hosting@master/image-hosting/20210420094013_LVZYIITUUVRWREEE.jpg"/></div>
                                 {{end}}
+                            {{end}}
                         </li>
 
                     {{else}}
 
-                        <li class="left">
+                        <li class="left" data-msg-id="{{ .id }}">
                             <img src="/static/images/user/{{ .avatar_id }}.png" alt="">
                             <b>{{ .username }}</b>
                             <i>{{ .created_at }}</i>
-                            {{ if eq .image_url $nullSrl }}
-
-                                <div>{{ .content }}</div>
-                            {{else}}
-                                <div><img class="load-img" data-src="{{ .image_url }}" src="https://cdn.jsdelivr.net/gh/hezhizheng/static-image-hosting@master/image-hosting/20210420094013_LVZYIITUUVRWREEE.jpg"/></div>
+                            {{ if eq .is_recalled 1 }}
+                                <div><span style="color: #999; font-style: italic;">消息已撤回</span></div>
+                            {{ else }}
+                                {{ if eq .image_url $nullSrl }}
+                                    <div>{{ .content }}</div>
+                                {{else}}
+                                    <div><img class="load-img" data-src="{{ .image_url }}" src="https://cdn.jsdelivr.net/gh/hezhizheng/static-image-hosting@master/image-hosting/20210420094013_LVZYIITUUVRWREEE.jpg"/></div>
+                                {{end}}
                             {{end}}
                         </li>
 
@@ -184,8 +190,10 @@
                     // console.log("private ",received_msg)
                     if (received_msg.status == 5 && received_msg.data.uid == uid)
                     {
+                        // 对方发送的私聊消息
+                        let msgId = received_msg.data.msg_id;
                         body.find('.main .chat_info').html(body.find('.main .chat_info').html() +
-                            '<li class="left"><img src="/static/images/user/' +
+                            '<li class="left" data-msg-id="' + msgId + '"><img src="/static/images/user/' +
                             received_msg.data.avatar_id +
                             '.png" alt=""><b>' +
                             received_msg.data.username +
@@ -195,7 +203,36 @@
                             received_msg.data.content +
                             '</div></li>');
                     }else if (received_msg.status == 5){
-                        layer.msg(received_msg.data.username+'：'+ received_msg.data.content);
+                        // 自己发送的私聊消息，更新最后一条临时消息的ID并添加撤回按钮
+                        let msgId = received_msg.data.msg_id;
+                        let lastRightMsg = body.find('.main .chat_info li.right').last();
+                        if (lastRightMsg.length && !lastRightMsg.attr('data-msg-id')) {
+                            // 更新临时消息的ID
+                            lastRightMsg.attr('data-msg-id', msgId);
+                            // 在时间上添加撤回按钮
+                            let timeElem = lastRightMsg.find('i');
+                            if (timeElem.length && timeElem.find('.recall-btn').length === 0) {
+                                timeElem.append('<span class="recall-btn" onclick="recallMessage(\'' + msgId + '\')" title="撤回消息">↩</span>');
+                            }
+                            // 2分钟后移除撤回按钮
+                            setTimeout(function() {
+                                let btn = lastRightMsg.find('.recall-btn');
+                                if (btn.length) {
+                                    btn.remove();
+                                }
+                            }, 2 * 60 * 1000);
+                        }
+                    } else if (received_msg.status == 6) {
+                        // 撤回消息通知
+                        let msgId = received_msg.data.msg_id;
+                        let msgElement = body.find('[data-msg-id="' + msgId + '"]');
+                        if (msgElement.length) {
+                            msgElement.find('.aaa').html('<span style="color: #999; font-style: italic;">消息已撤回</span>');
+                            msgElement.find('.recall-btn').remove();
+                        }
+                    } else if (received_msg.status == -2) {
+                        // 撤回失败错误提示
+                        layer.msg(received_msg.data.content);
                     }
                 }
 
