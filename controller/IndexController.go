@@ -8,6 +8,7 @@ import (
 	"go-gin-chat/ws/primary"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 func Index(c *gin.Context) {
@@ -68,6 +69,7 @@ func Room(c *gin.Context) {
 		"msg_list":       msgList,
 		"msg_list_count": len(msgList),
 		"room_id":        roomId,
+		"now":            time.Now(),
 	})
 }
 
